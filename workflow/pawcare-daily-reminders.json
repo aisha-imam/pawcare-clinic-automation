@@ -1,0 +1,699 @@
+{
+  "name": "PawCare 2 - Daily Reminders & Follow-ups",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## PawCare Daily Reminders & Follow-ups\n**Built by Aisha Imam**\n\nRuns every morning at 8am, in three branches:\n1. **Vaccine reminders:** pets due within 7 days or overdue, not reminded in the last 6 days. Gemini writes a personal email; WhatsApp sends the clinic's approved template.\n2. **No-show follow-up:** yesterday's no-shows get a friendly rebooking email.\n3. **Next due dates:** vaccinations completed yesterday get their next due date scheduled.\n\nIntervals in **Config** are defaults only: the clinic's vet sets the real protocol.",
+        "height": 270,
+        "width": 2100,
+        "color": "5"
+      },
+      "id": "15f62f62-27d8-4943-a62d-dd1f1dda6592",
+      "name": "Note: Daily",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "079c2702-9cb6-4912-951c-5a7c9af94e02",
+      "name": "Every Day 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\n  clinicName: 'PawCare Clinic',\n  bookingLink: 'https://REPLACE-your-booking-page',\n  geminiModel: 'gemini-2.5-flash',\n  whatsappTemplate: 'vaccine_reminder',   // must be approved in Meta Business Manager\n  // Default booster intervals in days. The clinic's vet sets the real protocol.\n  intervals: { 'Rabies': 365, 'DHPPi': 365, 'Leptospirosis': 365, 'FVRCP': 365, 'FeLV': 365 },\n} }];"
+      },
+      "id": "9268741d-b4bc-49b8-ac3f-25e867b08dc5",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Vaccinations",
+          "mode": "name",
+          "cachedResultName": "Vaccinations"
+        },
+        "filterByFormula": "AND(IS_BEFORE({Due Date}, DATEADD(TODAY(), 8, 'days')), OR({Last Reminded}=BLANK(), IS_BEFORE({Last Reminded}, DATEADD(TODAY(), -6, 'days'))))",
+        "returnAll": true,
+        "options": {}
+      },
+      "id": "634c1c40-e129-4173-ac2f-00911258c18e",
+      "name": "Vaccines Due",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per vaccine due. Skips rows without contact details instead of failing.\nconst cfg = $('Config').first().json;\nconst first = v => Array.isArray(v) ? v[0] : v;\nconst pad = n => String(n).padStart(2,'0');\nconst t = new Date(); t.setHours(0,0,0,0);\nconst out = [];\nfor (const r of $input.all().map(i => i.json).filter(r => r.id)) {\n  const due = r['Due Date'];\n  const days = Math.round((new Date(due + 'T00:00:00') - t) / 864e5);\n  const owner = first(r['Owner Name']) || 'there';\n  const pet = first(r['Pet Name']) || 'your pet';\n  const raw = String(first(r['Owner WhatsApp']) || '').replace(/\\D/g, '');\n  const phone = raw.startsWith('0') ? '234' + raw.slice(1) : raw;   // Nigerian local -> international\n  const rec = { recordId: r.id, owner, firstName: owner.split(' ')[0], pet, species: first(r['Species']) || '',\n    vaccine: r['Vaccine'], due, days, email: first(r['Owner Email']) || '', phone };\n  if (!rec.email && !rec.phone) continue;\n  const when = days < 0 ? `was due ${-days} days ago (${due})` : days === 0 ? 'is due today' : `is due in ${days} days (${due})`;\n  rec.prompt = `Write a vaccination reminder email from ${cfg.clinicName}, a veterinary clinic, to a pet owner.\nOwner first name: ${rec.firstName}. Pet: ${pet} (${rec.species}). Vaccine: ${rec.vaccine}. It ${when}.\nTone: warm, short, professional. Explain in one sentence why staying on schedule protects the pet. Do not give medical advice beyond that.\nEnd with this booking link: ${cfg.bookingLink}\nReturn ONLY JSON: {\"subject\": \"...\", \"body\": \"...\"} with body under 110 words.`;\n  out.push({ json: rec });\n}\nreturn out;"
+      },
+      "id": "3593f36d-6a01-4d7a-8241-2d896170a6f4",
+      "name": "Prepare Reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Config').first().json.geminiModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.4, responseMimeType: 'application/json' } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "76605635-d9a6-480a-92b1-ad0315c4e247",
+      "name": "Gemini: Write Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE",
+          "name": "Gemini API key (x-goog-api-key)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// If Gemini fails, send a safe template instead of skipping the reminder.\nconst cfg = $('Config').first().json;\nconst recs = $('Prepare Reminders').all();\nreturn $input.all().map((item, i) => {\n  const r = recs[i].json;\n  let mail = null;\n  try { mail = JSON.parse(item.json.candidates[0].content.parts[0].text.replace(/```json|```/g, '').trim()); } catch (e) {}\n  const usedFallback = !(mail && mail.subject && mail.body);\n  if (usedFallback) mail = {\n    subject: `${r.pet}'s ${r.vaccine} vaccination reminder`,\n    body: `Hi ${r.firstName},\\n\\nThis is a friendly reminder from ${cfg.clinicName}: ${r.pet}'s ${r.vaccine} vaccination is due on ${r.due}. Keeping vaccinations on schedule keeps ${r.pet} protected.\\n\\nBook a time here: ${cfg.bookingLink}\\n\\nSee you soon,\\n${cfg.clinicName}`,\n  };\n  return { json: { ...r, subject: mail.subject, body: mail.body, usedFallback } };\n});"
+      },
+      "id": "9121e9d0-8aac-444a-9c9f-74040e145dd8",
+      "name": "Parse or Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0dc29eef-b4db-48f2-a7f8-9d6db803e43a",
+      "name": "Send Reminder Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "REPLACE_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Parse or Fallback').item.json.phone }}",
+        "template": "=vaccine_reminder|en",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $('Parse or Fallback').item.json.firstName }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $('Parse or Fallback').item.json.pet }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $('Parse or Fallback').item.json.vaccine }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $('Parse or Fallback').item.json.due }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "93ce9bf4-a18d-4aa8-91c8-d9aeba855eb6",
+      "name": "Send WhatsApp Template",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE",
+          "name": "WhatsApp Business Cloud"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Vaccinations",
+          "mode": "name",
+          "cachedResultName": "Vaccinations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Parse or Fallback').item.json.recordId }}",
+            "Last Reminded": "={{ $now.toFormat('yyyy-MM-dd') }}",
+            "Reminder Note": "={{ $('Parse or Fallback').item.json.usedFallback ? 'Template used (AI unavailable)' : 'AI-written email' }}"
+          },
+          "schema": [],
+          "matchingColumns": [
+            "id"
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "a79023aa-5e68-4d8b-9ce2-69a39123f62d",
+      "name": "Log Reminder",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        0
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name",
+          "cachedResultName": "Appointments"
+        },
+        "filterByFormula": "AND(DATESTR({Date})=DATESTR(DATEADD(TODAY(), -1, 'days')), {Status}='No-show', NOT({Follow-up Sent}))",
+        "returnAll": true,
+        "options": {}
+      },
+      "id": "894903f2-2de9-4f57-bd72-34f345f966c9",
+      "name": "Yesterday's No-shows",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        420
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(i => i.json.id);"
+      },
+      "id": "f5311091-3b9b-4377-b604-ef1517cd96bf",
+      "name": "Has Rows (no-shows)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json['Owner Email'] }}",
+        "subject": "=We missed {{ $json['Pet Name'] }} yesterday",
+        "emailType": "text",
+        "message": "=Hi {{ ($json['Owner Name'] || '').split(' ')[0] }},\n\nWe missed {{ $json['Pet Name'] }} at yesterday's {{ ($json['Service'] || 'appointment').toLowerCase() }}. No problem, life happens.\n\nYou can pick a new time here: {{ $('Config').first().json.bookingLink }}\n\nWarm regards,\n{{ $('Config').first().json.clinicName }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c4986ddd-d1cf-44f2-8d22-251996233036",
+      "name": "Rebooking Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        420
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name",
+          "cachedResultName": "Appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Has Rows (no-shows)').item.json.id }}",
+            "Follow-up Sent": true
+          },
+          "schema": [],
+          "matchingColumns": [
+            "id"
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "6fcfbc86-d44f-4eef-ada7-893b346b996e",
+      "name": "Mark Follow-up Sent",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        420
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name",
+          "cachedResultName": "Appointments"
+        },
+        "filterByFormula": "AND(DATESTR({Date})=DATESTR(DATEADD(TODAY(), -1, 'days')), {Status}='Completed', {Service}='Vaccination', {Pet}!='', {Vaccines Given}!='', NOT({Next Due Set}))",
+        "returnAll": true,
+        "options": {}
+      },
+      "id": "982738a4-8c83-47a5-ad10-ef9a0aa4e218",
+      "name": "Yesterday's Vaccinations",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        700
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// One new Vaccinations row per vaccine given, due after the configured interval.\nconst cfg = $('Config').first().json;\nconst out = [];\nfor (const a of $input.all().map(i => i.json).filter(r => r.id)) {\n  const given = Array.isArray(a['Vaccines Given']) ? a['Vaccines Given'] : String(a['Vaccines Given']).split(',').map(s => s.trim());\n  for (const v of given.filter(Boolean)) {\n    const days = cfg.intervals[v];\n    if (!days) continue;   // unknown vaccine: leave for the vet to schedule\n    const d = new Date(a['Date'] + 'T00:00:00'); d.setDate(d.getDate() + days);\n    const pad = n => String(n).padStart(2, '0');\n    out.push({ json: { appointmentId: a.id, pet: a['Pet'], vaccine: v, due: `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}` } });\n  }\n}\nreturn out;"
+      },
+      "id": "b9916c2d-874f-4acf-9fd2-2dc900a35edf",
+      "name": "Schedule Next Doses",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Vaccinations",
+          "mode": "name",
+          "cachedResultName": "Vaccinations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Pet": "={{ $json.pet }}",
+            "Vaccine": "={{ $json.vaccine }}",
+            "Due Date": "={{ $json.due }}"
+          },
+          "schema": [],
+          "matchingColumns": []
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "418437a9-b2bb-41ff-9a47-4000d94f5224",
+      "name": "Create Next Due",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        700
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name",
+          "cachedResultName": "Appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Schedule Next Doses').item.json.appointmentId }}",
+            "Next Due Set": true
+          },
+          "schema": [],
+          "matchingColumns": [
+            "id"
+          ]
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "bafa8cee-9970-4e5b-8cbe-8cc232ef3192",
+      "name": "Mark Next Due Set",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        700
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Day 8am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Vaccines Due",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Yesterday's No-shows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Yesterday's Vaccinations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vaccines Due": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reminders": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Write Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Write Email": {
+      "main": [
+        [
+          {
+            "node": "Parse or Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse or Fallback": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reminder Email": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp Template": {
+      "main": [
+        [
+          {
+            "node": "Log Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yesterday's No-shows": {
+      "main": [
+        [
+          {
+            "node": "Has Rows (no-shows)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Rows (no-shows)": {
+      "main": [
+        [
+          {
+            "node": "Rebooking Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rebooking Email": {
+      "main": [
+        [
+          {
+            "node": "Mark Follow-up Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yesterday's Vaccinations": {
+      "main": [
+        [
+          {
+            "node": "Schedule Next Doses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Next Doses": {
+      "main": [
+        [
+          {
+            "node": "Create Next Due",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Next Due": {
+      "main": [
+        [
+          {
+            "node": "Mark Next Due Set",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

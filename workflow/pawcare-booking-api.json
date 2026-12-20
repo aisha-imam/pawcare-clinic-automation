@@ -1,0 +1,432 @@
+{
+  "name": "PawCare 1 - Booking API",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## PawCare Booking API\n**Built by Aisha Imam**\n\nThe PawCare web app POSTs each booking here. The workflow validates it, checks the slot in Airtable, saves the appointment, emails the owner and answers the app with JSON: `200` booked, `409` slot taken (with the next free time), `400` invalid input.\n\nSet the clinic name and opening slots in **Validate Booking**.",
+        "height": 250,
+        "width": 1880,
+        "color": "5"
+      },
+      "id": "15638082-1e6c-4ace-842e-bb6c7f2f217c",
+      "name": "Note: Booking API",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pawcare-booking",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "adc80850-3070-469c-9dbd-5225b44ec44b",
+      "name": "Booking Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "94a9508f-e1be-44c9-b8c3-7db79e05badb"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Clinic settings and input checks. Bad input never reaches Airtable.\nconst SLOTS = ['09:00','09:30','10:00','10:30','11:00','11:30','12:00','14:00','14:30','15:00','15:30','16:00','16:30'];\nconst SERVICES = ['Vaccination','Wellness check','Deworming','Sick visit','Grooming'];\nconst b = $json.body || {};\nconst clean = v => String(v ?? '').trim().slice(0, 120);\nconst booking = {\n  owner: clean(b.owner), phone: clean(b.phone), email: clean(b.email).toLowerCase(),\n  pet: clean(b.pet), species: ['Dog','Cat'].includes(b.species) ? b.species : 'Other',\n  service: SERVICES.includes(b.service) ? b.service : 'Wellness check',\n  date: clean(b.date), time: clean(b.time),\n};\nconst now = new Date(); const pad = n => String(n).padStart(2,'0');\nconst todayStr = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;\nconst errors = [];\nif (!booking.owner) errors.push('owner');\nif (!booking.pet) errors.push('pet');\nif (!/^\\S+@\\S+\\.\\S+$/.test(booking.email)) errors.push('email');\nif (booking.phone.replace(/\\D/g,'').length < 10) errors.push('phone');\nif (!/^\\d{4}-\\d{2}-\\d{2}$/.test(booking.date) || booking.date < todayStr) errors.push('date');\nif (!SLOTS.includes(booking.time)) errors.push('time');\nreturn [{ json: { valid: errors.length === 0, errors, booking, slots: SLOTS } }];"
+      },
+      "id": "21135c54-3c8a-4e63-9ac1-f13848fa7af2",
+      "name": "Validate Booking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "39600977-8195-4bd1-a5c5-4befe2502c74",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "755d47b1-45e4-4756-81a6-a33d7a3a5a09",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, reason: 'invalid', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "ef4d2789-5e94-45b5-a7f6-5bb61811914d",
+      "name": "Reply: Invalid (400)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name",
+          "cachedResultName": "Appointments"
+        },
+        "filterByFormula": "=AND(DATESTR({Date})='{{ $json.booking.date }}', {Status}!='Cancelled')",
+        "returnAll": true,
+        "options": {}
+      },
+      "id": "deee2440-8ffd-4410-9334-9a15d4cc607a",
+      "name": "Get That Day's Bookings",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        -40
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Is the requested time free? If not, find the next free slot that day.\nconst v = $('Validate Booking').first().json;\nconst taken = new Set($input.all().map(i => i.json).filter(r => r.id).map(r => r['Time']));\nconst b = v.booking;\nconst free = !taken.has(b.time);\nconst suggestion = v.slots.filter(s => s >= b.time).find(s => !taken.has(s)) || null;\nconst bookingId = 'PC-' + Date.now().toString(36).toUpperCase().slice(-6);\nconst first = b.owner.split(' ')[0];\nconst nice = new Date(b.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });\nconst confirmation = `Hi ${first}, ${b.pet} is booked for ${b.service.toLowerCase()} on ${nice} at ${b.time}. Reply to change or cancel. See you soon! - PawCare Clinic`;\nreturn [{ json: { free, suggestion, bookingId, confirmation, ...b } }];"
+      },
+      "id": "ab045467-123e-4292-a5f1-15cd1be8ddaf",
+      "name": "Check Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "6ee7ad89-d94c-4fe3-b462-7d3ee13949b2",
+              "leftValue": "={{ $json.free }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fffbca3b-40ff-42b2-81f2-c7e4aea32067",
+      "name": "Slot Free?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, reason: 'taken', suggestion: $json.suggestion }) }}",
+        "options": {
+          "responseCode": 409,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "dab6c4bc-786c-4b33-b07b-fc64ac78500c",
+      "name": "Reply: Slot Taken (409)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appREPLACE_BASE_ID",
+          "mode": "id",
+          "cachedResultName": "PawCare Clinic"
+        },
+        "table": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name",
+          "cachedResultName": "Appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Booking ID": "={{ $json.bookingId }}",
+            "Owner Name": "={{ $json.owner }}",
+            "Owner Email": "={{ $json.email }}",
+            "Owner Phone": "={{ $json.phone }}",
+            "Pet Name": "={{ $json.pet }}",
+            "Species": "={{ $json.species }}",
+            "Service": "={{ $json.service }}",
+            "Date": "={{ $json.date }}",
+            "Time": "={{ $json.time }}",
+            "Status": "Booked",
+            "Source": "Website"
+          },
+          "schema": [],
+          "matchingColumns": []
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "c4f19c52-1453-4695-ae52-5fa7b2ea10d7",
+      "name": "Save Appointment",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        -120
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Check Slot').item.json.email }}",
+        "subject": "=Booked: {{ $('Check Slot').item.json.pet }} on {{ $('Check Slot').item.json.date }} at {{ $('Check Slot').item.json.time }}",
+        "emailType": "text",
+        "message": "={{ $('Check Slot').item.json.confirmation }}\n\nBooking reference: {{ $('Check Slot').item.json.bookingId }}\nPawCare Clinic",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c1b22ecd-9ba9-41b3-8066-c1ae8b5f1ca4",
+      "name": "Email Confirmation",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        -120
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, bookingId: $('Check Slot').item.json.bookingId, confirmation: $('Check Slot').item.json.confirmation }) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "3c46d6b7-f4af-408f-b317-2d381066d1dc",
+      "name": "Reply: Booked (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "Booking Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Booking": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get That Day's Bookings": {
+      "main": [
+        [
+          {
+            "node": "Check Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Slot": {
+      "main": [
+        [
+          {
+            "node": "Slot Free?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Appointment": {
+      "main": [
+        [
+          {
+            "node": "Email Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Reply: Booked (200)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Get That Day's Bookings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply: Invalid (400)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot Free?": {
+      "main": [
+        [
+          {
+            "node": "Save Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply: Slot Taken (409)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PawCare clinic dashboard</title>
+<meta name="claude:search" content="A working front-desk dashboard for a veterinary clinic, with today's appointments, vaccines due and overdue, an online booking form that checks for free slots, a patient list and a reminders log. Staff mark visits completed or no-show and send vaccination reminders. It is the web front end of an n8n automation demo, shown with sample patients in a clean teal and white layout.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1615);--panel:light-dark(#f3f7f6,#132220);--ink:light-dark(#10201d,#e6efed);--mute:light-dark(#5a6c68,#93a8a3);--brand:#0b5e55;--brand2:light-dark(#d9efeb,#173a35);--acc:#ff5a3c;--warn:light-dark(#b45309,#f5b041);--ok:light-dark(#0f7a4a,#4cd39a)}
+:root{--line:light-dark(#dbe5e3,#243936)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Plus Jakarta Sans',system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit}h1,h2,h3{line-height:1.1;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;border:0;background:var(--brand);color:#fff;font-weight:700;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:10px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pill{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--brand2);color:var(--brand)}
+.pill.over{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}.pill.soon{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}.pill.done{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.note{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--brand);color:#fff}
+.top{display:flex;align-items:center;gap:14px;padding-top:16px;padding-bottom:4px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px}
+.logo svg{width:34px;height:34px}
+.top .note{color:#bfe3dd;margin-left:auto}
+nav{display:flex;gap:4px;overflow-x:auto;padding-top:10px}
+nav a{flex:none;color:#d4efea;text-decoration:none;font-weight:700;padding:12px 16px;border-radius:12px 12px 0 0;min-height:44px}
+nav a.on{background:var(--bg);color:var(--ink)}
+</style>
+<header>
+  <div class="wrap top">
+    <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#ff5a3c"/><g fill="#fff"><ellipse cx="32" cy="40" rx="11" ry="9"/><circle cx="19" cy="27" r="5"/><circle cx="27" cy="19" r="5"/><circle cx="37" cy="19" r="5"/><circle cx="45" cy="27" r="5"/></g></svg>PawCare Clinic</div>
+    <span class="note">Demo clinic · sample patients, not real people</span>
+  </div>
+  <nav class="wrap" id="nav">
+    <a href="#today" data-v="today">Today</a><a href="#vaccines" data-v="vaccines">Vaccines</a><a href="#book" data-v="book">Book</a><a href="#patients" data-v="patients">Patients</a><a href="#automations" data-v="automations">Automations</a>
+  </nav>
+</header>
+
+<style>
+main{padding:28px 0 60px}
+.view{display:none}.view.on{display:block}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.head h1{font-size:clamp(30px,5vw,46px);font-weight:800;letter-spacing:-.02em}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:26px}
+.kpi{background:var(--panel);border-radius:18px;padding:18px 20px}
+.kpi b{display:block;font-size:40px;font-weight:800;line-height:1}
+.kpi span{color:var(--mute);font-size:14px;font-weight:600}
+.kpi.hot{background:var(--acc);color:#fff}.kpi.hot span{color:#ffe1da}
+@media(max-width:760px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.card{border:1.5px solid var(--line);border-radius:18px;padding:18px}
+.card h2{font-size:20px;font-weight:800;margin-bottom:12px}
+.row{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.row:first-of-type{border-top:0}
+.row .t{font-weight:800;font-size:15px;width:58px;flex:none}
+.row .who{flex:1 1 180px}.row .who b{display:block}.row .who span{font-size:14px;color:var(--mute)}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.empty{color:var(--mute);padding:14px 0}
+</style>
+<main class="wrap">
+
+<section class="view" id="v-today">
+  <div class="head"><div><p class="note" id="today-date"></p><h1>Front desk, today</h1></div><button class="btn" id="run-daily">Run daily reminders</button></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="cols">
+    <div class="card"><h2>Today's appointments</h2><div id="today-list"></div></div>
+    <div class="card"><h2>Overdue or due this week</h2><div id="due-list"></div></div>
+  </div>
+</section>
+
+<style>
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font-weight:700;cursor:pointer}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:700;padding:8px 10px;border-bottom:1.5px solid var(--line)}
+td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<section class="view" id="v-vaccines">
+  <div class="head"><h1>Vaccination tracker</h1><button class="btn ghost" id="remind-all">Remind everyone due in 7 days</button></div>
+  <div class="filters" id="vfilters"></div>
+  <table class="stack"><thead><tr><th>Pet</th><th>Owner</th><th>Vaccine</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody id="vac-body"></tbody></table>
+</section>
+
+<style>
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:640px){form{grid-template-columns:minmax(0,1fr)}}
+label{display:grid;gap:6px;font-weight:700;font-size:14px}
+input,select{min-height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;font-size:16px}
+.full{grid-column:1/-1}
+.msg{border-radius:14px;padding:14px 16px;margin-top:16px;font-weight:600}
+.msg.ok{background:color-mix(in srgb,var(--ok) 14%,transparent)}.msg.err{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.preview{white-space:pre-wrap;background:var(--panel);border-radius:12px;padding:14px;font-size:14px;margin-top:10px;font-weight:500}
+</style>
+<section class="view" id="v-book">
+  <div class="head"><h1>Book an appointment</h1></div>
+  <div class="cols">
+    <div class="card">
+      <form id="bform" novalidate>
+        <label>Owner's name<input id="b-owner" required autocomplete="off"></label>
+        <label>Phone (WhatsApp)<input id="b-phone" required inputmode="tel" placeholder="0803 000 0000"></label>
+        <label>Email<input id="b-email" type="email" required></label>
+        <label>Pet's name<input id="b-pet" required></label>
+        <label>Species<select id="b-species"><option>Dog</option><option>Cat</option></select></label>
+        <label>Reason for visit<select id="b-service"><option>Vaccination</option><option>Wellness check</option><option>Deworming</option><option>Sick visit</option><option>Grooming</option></select></label>
+        <label>Date<input id="b-date" type="date" required></label>
+        <label>Time<select id="b-time"></select></label>
+        <button class="btn full" type="submit">Book appointment</button>
+      </form>
+      <div id="bresult" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h2>Connected to n8n</h2>
+      <p>Each booking is sent to the n8n <b>Booking API</b> workflow. It checks the slot, saves the visit to Airtable, emails the owner and sends this page an answer.</p>
+      <label>n8n webhook URL (optional)<input id="b-hook" placeholder="https://your-n8n/webhook/pawcare-booking" autocomplete="off"></label>
+      <p class="note">Without a webhook URL the page runs in demo mode and applies the same slot rules right here in your browser. This preview blocks calls to other sites, so connect a webhook only where you host the page yourself.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.search{width:100%;margin-bottom:16px}
+.pets{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.pet{border:1.5px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:6px}
+.pet .nm{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--brand2);color:var(--brand);font-weight:800;flex:none}
+</style>
+<section class="view" id="v-patients">
+  <div class="head"><h1>Patients</h1></div>
+  <input class="search" id="psearch" placeholder="Search pet, owner or breed" aria-label="Search patients">
+  <div class="pets" id="pets"></div>
+</section>
+
+<style>
+.flow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 4px}
+.flow span{background:var(--panel);border-radius:12px;padding:10px 14px;font-weight:700;font-size:14px}
+.flow i{color:var(--mute);font-style:normal}
+.log td:first-child{white-space:nowrap}
+</style>
+<section class="view" id="v-automations">
+  <div class="head"><h1>Automations</h1></div>
+  <div class="cols">
+    <div class="card"><h2>1 · Booking API</h2>
+      <div class="flow"><span>Webhook</span><i>→</i><span>Validate</span><i>→</i><span>Check slot in Airtable</span><i>→</i><span>Save visit</span><i>→</i><span>Confirm email</span><i>→</i><span>Reply to app</span></div>
+      <p>When the slot is taken, it suggests the next free time instead of failing.</p></div>
+    <div class="card"><h2>2 · Daily reminders and follow-ups</h2>
+      <div class="flow"><span>Every day 8am</span><i>→</i><span>Vaccines due in 7 days or overdue</span><i>→</i><span>Gemini writes message</span><i>→</i><span>Email + WhatsApp</span><i>→</i><span>Log</span></div>
+      <p>The same run emails yesterday's no-shows with a rebooking link and schedules the next due date for completed vaccinations.</p></div>
+  </div>
+  <div class="card" style="margin-top:22px"><h2>Reminders log</h2>
+    <p class="note">The messages below come from a template preview. In the live system, n8n and Gemini write each one.</p>
+    <table class="stack log"><thead><tr><th>Sent</th><th>To</th><th>Channel</th><th>Message</th></tr></thead><tbody id="log-body"></tbody></table>
+  </div>
+</section>
+
+<style>
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+.toast.on{opacity:1}
+</style>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const today = new Date(); today.setHours(0,0,0,0);
+const addDays = n => { const d = new Date(today); d.setDate(d.getDate()+n); return iso(d); };
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const daysTo = s => Math.round((parse(s) - today) / 864e5);
+const fmt = s => parse(s).toLocaleDateString(undefined, {day:'numeric', month:'short'});
+const SLOTS = ['09:00','09:30','10:00','10:30','11:00','11:30','12:00','14:00','14:30','15:00','15:30','16:00','16:30'];
+const STORE = 'pawcare-demo-v1';
+
+function seed(){
+  const owners = [['Ngozi Okafor','ngozi.okafor@example.com','0803 111 2201'],['Ibrahim Musa','ibrahim.musa@example.com','0805 222 3302'],['Funmi Adeyemi','funmi.adeyemi@example.com','0807 333 4403'],['Chinedu Eze','chinedu.eze@example.com','0809 444 5504'],['Aisha Bello','aisha.bello@example.com','0810 555 6605'],['Tunde Ojo','tunde.ojo@example.com','0811 666 7706'],['Grace Udo','grace.udo@example.com','0812 777 8807'],['Emeka Nwosu','emeka.nwosu@example.com','0813 888 9908']];
+  const pets = [
+    ['Bingo','Dog','Boerboel',0,[['Rabies',-6],['DHPPi',3]]],
+    ['Snow','Cat','Persian',1,[['FVRCP',2],['Rabies',40]]],
+    ['Rex','Dog','German Shepherd',2,[['Leptospirosis',-2],['Rabies',120]]],
+    ['Mimi','Cat','Domestic shorthair',3,[['FVRCP',-15],['FeLV',5]]],
+    ['Bruno','Dog','Rottweiler',4,[['Rabies',6],['DHPPi',60]]],
+    ['Lola','Dog','Lhasa Apso',5,[['DHPPi',1],['Leptospirosis',1]]],
+    ['Tiger','Cat','Bengal',6,[['Rabies',25]]],
+    ['Max','Dog','Caucasian Shepherd',7,[['Rabies',-30],['DHPPi',-30]]],
+    ['Coco','Dog','Mixed breed',0,[['Leptospirosis',12]]],
+    ['Zuri','Cat','Siamese',2,[['FVRCP',4]]]
+  ];
+  const vaccines = [];
+  pets.forEach((p,i) => p[4].forEach(([v,off]) => vaccines.push({id:`v${vaccines.length+1}`, pet:i, vaccine:v, due:addDays(off), reminded:null})));
+  const appts = [
+    {id:'a1', pet:0, service:'Vaccination', date:addDays(0), time:'09:30', status:'Booked'},
+    {id:'a2', pet:5, service:'Vaccination', date:addDays(0), time:'10:30', status:'Booked'},
+    {id:'a3', pet:2, service:'Sick visit', date:addDays(0), time:'12:00', status:'Booked'},
+    {id:'a4', pet:9, service:'Wellness check', date:addDays(0), time:'15:00', status:'Booked'},
+    {id:'a5', pet:3, service:'Vaccination', date:addDays(-1), time:'11:00', status:'No-show'},
+    {id:'a6', pet:4, service:'Deworming', date:addDays(1), time:'09:00', status:'Booked'}
+  ];
+  return {owners:owners.map(([name,email,phone]) => ({name,email,phone})), pets:pets.map(([name,species,breed,owner]) => ({name,species,breed,owner})), vaccines, appts, log:[], seq:100};
+}
+
+let S;
+try { S = JSON.parse(localStorage.getItem(STORE)); } catch(e) { S = null; }
+if (!S || !S.pets) S = seed();
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch(e) {} };
+
+const toast = t => { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove('on'), 2600); };
+const petOf = i => S.pets[i]; const ownerOf = i => S.owners[S.pets[i].owner];
+
+function vStatus(v){
+  const d = daysTo(v.due);
+  if (d < 0) return ['over', `Overdue ${-d}d`];
+  if (d <= 7) return ['soon', d === 0 ? 'Due today' : `Due in ${d}d`];
+  return ['', `In ${d} days`];
+}
+
+function message(v){
+  const p = petOf(v.pet), o = ownerOf(v.pet), d = daysTo(v.due);
+  const when = d < 0 ? `was due on ${fmt(v.due)}` : d === 0 ? 'is due today' : `is due on ${fmt(v.due)}`;
+  return `Hi ${o.name.split(' ')[0]}, this is PawCare Clinic. ${p.name}'s ${v.vaccine} vaccination ${when}. Staying on schedule keeps ${p.name} protected. Reply to this message or book online to choose a time.`;
+}
+
+function remind(v){
+  const o = ownerOf(v.pet), stamp = new Date().toLocaleString(undefined, {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+  S.log.unshift({at:stamp, to:`${o.name} (${petOf(v.pet).name})`, ch:'Email + WhatsApp', msg:message(v)});
+  v.reminded = iso(new Date());
+}
+
+const dueSoon = () => S.vaccines.filter(v => daysTo(v.due) <= 7).sort((a,b) => a.due.localeCompare(b.due));
+const needsReminder = v => daysTo(v.due) <= 7 && (!v.reminded || daysTo(v.reminded) < -6);
+
+function renderToday(){
+  $('today-date').textContent = today.toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+  const todays = S.appts.filter(a => a.date === iso(today)).sort((a,b) => a.time.localeCompare(b.time));
+  const over = S.vaccines.filter(v => daysTo(v.due) < 0).length;
+  const week = S.vaccines.filter(v => { const d = daysTo(v.due); return d >= 0 && d <= 7; }).length;
+  const k = [[todays.length,'Appointments today',''],[week,'Vaccines due in 7 days',''],[over,'Overdue vaccines','hot'],[S.log.length,'Reminders sent','']];
+  $('kpis').innerHTML = k.map(([n,l,c]) => `<div class="kpi ${c}"><b>${n}</b><span>${l}</span></div>`).join('');
+  $('today-list').innerHTML = todays.length ? todays.map(a => {
+    const p = petOf(a.pet), o = ownerOf(a.pet);
+    const st = a.status === 'Booked' ? `<div class="acts"><button class="btn sm" data-done="${a.id}">Completed</button><button class="btn sm ghost" data-noshow="${a.id}">No-show</button></div>` : `<span class="pill ${a.status === 'Completed' ? 'done' : 'over'}">${esc(a.status)}</span>`;
+    return `<div class="row"><span class="t">${a.time}</span><div class="who"><b>${esc(p.name)} · ${esc(a.service)}</b><span>${esc(p.breed)} · ${esc(o.name)}</span></div>${st}</div>`;
+  }).join('') : '<p class="empty">No appointments today.</p>';
+  const ds = dueSoon().slice(0, 6);
+  $('due-list').innerHTML = ds.length ? ds.map(v => {
+    const [c,l] = vStatus(v), p = petOf(v.pet);
+    return `<div class="row"><div class="who"><b>${esc(p.name)} · ${esc(v.vaccine)}</b><span>${esc(ownerOf(v.pet).name)}</span></div><span class="pill ${c}">${l}</span></div>`;
+  }).join('') : '<p class="empty">Nothing due this week.</p>';
+}
+
+let vf = 'due';
+const VF = [['due','Needs action'],['over','Overdue'],['30','Next 30 days'],['all','All']];
+function renderVaccines(){
+  $('vfilters').innerHTML = VF.map(([k,l]) => `<button class="chip ${vf === k ? 'on' : ''}" data-vf="${k}">${l}</button>`).join('');
+  const rows = S.vaccines.filter(v => { const d = daysTo(v.due); return vf === 'all' || (vf === 'over' && d < 0) || (vf === 'due' && d <= 7) || (vf === '30' && d <= 30); }).sort((a,b) => a.due.localeCompare(b.due));
+  $('vac-body').innerHTML = rows.length ? rows.map(v => {
+    const [c,l] = vStatus(v), p = petOf(v.pet);
+    const btn = v.reminded && !needsReminder(v) ? `<span class="pill done">Reminded</span>` : `<button class="btn sm" data-remind="${v.id}">Remind</button>`;
+    return `<tr><td><b>${esc(p.name)}</b> <span class="note">${esc(p.species)}</span></td><td>${esc(ownerOf(v.pet).name)}</td><td>${esc(v.vaccine)}</td><td>${fmt(v.due)}</td><td><span class="pill ${c}">${l}</span></td><td>${btn}</td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="empty">Nothing in this view.</td></tr>';
+}
+
+function renderPatients(){
+  const q = $('psearch').value.trim().toLowerCase();
+  const list = S.pets.map((p,i) => ({p,i,o:S.owners[p.owner]})).filter(({p,o}) => !q || `${p.name} ${p.breed} ${o.name}`.toLowerCase().includes(q));
+  $('pets').innerHTML = list.length ? list.map(({p,i,o}) => {
+    const vs = S.vaccines.filter(v => v.pet === i).sort((a,b) => a.due.localeCompare(b.due));
+    const next = vs[0] ? (() => { const [c,l] = vStatus(vs[0]); return `<span class="pill ${c}">${esc(vs[0].vaccine)}: ${l}</span>`; })() : '';
+    return `<div class="pet"><div class="nm"><span class="av">${esc(p.name[0])}</span>${esc(p.name)}</div><span>${esc(p.species)} · ${esc(p.breed)}</span><span class="note">Owner: ${esc(o.name)} · ${esc(o.phone)}</span><div>${next}</div></div>`;
+  }).join('') : '<p class="empty">No patients match.</p>';
+}
+
+function renderLog(){
+  $('log-body').innerHTML = S.log.length ? S.log.map(l => `<tr><td>${esc(l.at)}</td><td>${esc(l.to)}</td><td>${esc(l.ch)}</td><td>${esc(l.msg)}</td></tr>`).join('') : '<tr><td colspan="4" class="empty">No reminders yet. Press "Run daily reminders" on the Today tab.</td></tr>';
+}
+
+function renderAll(){ renderToday(); renderVaccines(); renderPatients(); renderLog(); }
+
+function show(){
+  const v = (location.hash || '#today').slice(1);
+  const name = ['today','vaccines','book','patients','automations'].includes(v) ? v : 'today';
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + name));
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === name));
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.remind){ remind(S.vaccines.find(v => v.id === t.dataset.remind)); save(); renderAll(); toast('Reminder sent by email and WhatsApp'); }
+  if (t.dataset.vf){ vf = t.dataset.vf; renderVaccines(); }
+  if (t.dataset.done){ const a = S.appts.find(x => x.id === t.dataset.done); a.status = 'Completed';
+    if (a.service === 'Vaccination') S.vaccines.filter(v => v.pet === a.pet && daysTo(v.due) <= 7).forEach(v => { v.due = addDays(365); v.reminded = null; });
+    save(); renderAll(); toast(a.service === 'Vaccination' ? 'Visit completed. Next due dates set for one year' : 'Visit completed'); }
+  if (t.dataset.noshow){ const a = S.appts.find(x => x.id === t.dataset.noshow); a.status = 'No-show'; const o = ownerOf(a.pet);
+    S.log.unshift({at:new Date().toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}), to:`${o.name} (${petOf(a.pet).name})`, ch:'Email', msg:`Hi ${o.name.split(' ')[0]}, we missed ${petOf(a.pet).name} today. No problem, life happens. Book a new time online whenever suits you.`});
+    save(); renderAll(); toast('Marked no-show. Rebooking email queued'); }
+  if (t.id === 'run-daily' || t.id === 'remind-all'){ const due = S.vaccines.filter(needsReminder); due.forEach(remind); save(); renderAll(); toast(due.length ? `${due.length} reminders sent` : 'Everyone due has already been reminded this week'); }
+});
+
+$('psearch').addEventListener('input', renderPatients);
+addEventListener('hashchange', show);
+
+const dateIn = $('b-date'); dateIn.min = iso(today); if (!dateIn.value) dateIn.value = addDays(1);
+$('b-time').innerHTML = SLOTS.map(s => `<option>${s}</option>`).join('');
+
+function freeSlot(date, from){
+  const taken = new Set(S.appts.filter(a => a.date === date && a.status !== 'Cancelled').map(a => a.time));
+  return SLOTS.filter(s => s >= from).find(s => !taken.has(s)) || null;
+}
+
+function bookLocal(b){
+  if (freeSlot(b.date, b.time) !== b.time) return {ok:false, reason:'taken', suggestion:freeSlot(b.date, b.time)};
+  let oi = S.owners.findIndex(o => o.email.toLowerCase() === b.email.toLowerCase());
+  if (oi < 0){ S.owners.push({name:b.owner, email:b.email, phone:b.phone}); oi = S.owners.length - 1; }
+  let pi = S.pets.findIndex(p => p.owner === oi && p.name.toLowerCase() === b.pet.toLowerCase());
+  if (pi < 0){ S.pets.push({name:b.pet, species:b.species, breed:'Not recorded', owner:oi}); pi = S.pets.length - 1; }
+  const id = 'a' + (++S.seq);
+  S.appts.push({id, pet:pi, service:b.service, date:b.date, time:b.time, status:'Booked'});
+  save(); renderAll();
+  return {ok:true, bookingId:'PC-' + S.seq, confirmation:`Hi ${b.owner.split(' ')[0]}, ${b.pet} is booked for ${b.service.toLowerCase()} on ${fmt(b.date)} at ${b.time}. Reply to change or cancel. See you soon! - PawCare Clinic`};
+}
+
+$('bform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const b = {owner:$('b-owner').value.trim(), phone:$('b-phone').value.trim(), email:$('b-email').value.trim(), pet:$('b-pet').value.trim(), species:$('b-species').value, service:$('b-service').value, date:$('b-date').value, time:$('b-time').value};
+  const out = $('bresult');
+  const missing = Object.entries(b).filter(([,v]) => !v).map(([k]) => k);
+  if (missing.length || !/^\S+@\S+\.\S+$/.test(b.email) || b.date < iso(today)){
+    out.innerHTML = `<div class="msg err">Please fill in every field with a valid email and a date from today onwards.</div>`; return;
+  }
+  let res = null, mode = 'Demo mode';
+  const hook = $('b-hook').value.trim();
+  if (hook){
+    try { const r = await fetch(hook, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(b)}); res = await r.json(); mode = 'Live n8n'; }
+    catch(err){ mode = 'Demo mode (webhook unreachable from here)'; }
+  }
+  if (!res) res = bookLocal(b);
+  if (res.ok){
+    out.innerHTML = `<div class="msg ok">Booked: ${esc(b.pet)} on ${esc(fmt(b.date))} at ${esc(b.time)} · ${esc(res.bookingId || '')} <span class="note">(${esc(mode)})</span></div><p class="note">Confirmation sent to the owner:</p><div class="preview">${esc(res.confirmation || '')}</div>`;
+    $('bform').reset(); dateIn.value = addDays(1);
+  } else {
+    out.innerHTML = `<div class="msg err">${esc(b.time)} on ${esc(fmt(b.date))} is already taken.${res.suggestion ? ` The next free slot is <b>${esc(res.suggestion)}</b>.` : ' That day is fully booked. Please pick another date.'}</div>`;
+    if (res.suggestion) $('b-time').value = res.suggestion;
+  }
+});
+
+renderAll(); show();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
