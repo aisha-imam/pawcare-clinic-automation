@@ -1,0 +1,106 @@
+{
+  "name": "Error Alerts (shared)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Error Alerts\n**Built by Aisha Imam**\n\nSet this as the **Error Workflow** in each workflow's settings. When any run fails, the right person gets an email within seconds with the workflow, the failed step, the error and a link to retry the run.\n\nNothing fails silently.",
+        "height": 230,
+        "width": 360,
+        "color": 6
+      },
+      "id": "e839e08f-2ddd-4fa0-93f0-8f1c78a402ce",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        -200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c6514acd-7e54-4e92-b192-5ec6183d7cf3",
+      "name": "When a Workflow Fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Runs whenever any workflow that uses this as its Error Workflow fails.\nconst e = $json || {};\nconst workflow = (e.workflow && e.workflow.name) || 'Unknown workflow';\nconst ex = e.execution || {};\nconst step = ex.lastNodeExecuted || (ex.error && ex.error.node && ex.error.node.name) || 'unknown step';\nconst message = String((ex.error && ex.error.message) || 'Unknown error').slice(0, 500);\nconst alertEmail = 'you@example.com'; // change to the person who should be told\n\nreturn [{ json: {\n  alertEmail,\n  subject: `Automation failed: ${workflow} at \"${step}\"`,\n  text: [\n    `Workflow: ${workflow}`,\n    `Failed step: ${step}`,\n    `Error: ${message}`,\n    `Run mode: ${ex.mode || 'n/a'}`,\n    `Time (UTC): ${new Date().toISOString()}`,\n    `Open the run: ${ex.url || 'n/a'}`,\n    '',\n    'Fix the cause, then use \"Retry\" on the run above so no record is skipped.',\n  ].join('\\n'),\n} }];\n"
+      },
+      "id": "d41ae7c5-c14f-4704-a917-cfe60b9316b8",
+      "name": "Format Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.alertEmail }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "40bd30a6-a809-4b9e-b317-1096abd158b1",
+      "name": "Email the Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE",
+          "name": "Gmail account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "When a Workflow Fails": {
+      "main": [
+        [
+          {
+            "node": "Format Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Alert": {
+      "main": [
+        [
+          {
+            "node": "Email the Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

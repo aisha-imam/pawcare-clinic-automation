@@ -1,6 +1,6 @@
 # PawCare: Vet Clinic Booking & Vaccination Reminder System
 
-![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=white) ![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![Airtable](https://img.shields.io/badge/Airtable-18BFFF?style=flat-square&logo=airtable&logoColor=white) ![Google Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white) ![WhatsApp](https://img.shields.io/badge/WhatsApp-25D366?style=flat-square&logo=whatsapp&logoColor=white) ![Gmail](https://img.shields.io/badge/Gmail-EA4335?style=flat-square&logo=gmail&logoColor=white) ![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square) ![Status: portfolio demo](https://img.shields.io/badge/status-portfolio_demo-6E7781?style=flat-square)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=white) ![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat-square&logo=n8n&logoColor=white) ![Airtable](https://img.shields.io/badge/Airtable-18BFFF?style=flat-square&logo=airtable&logoColor=white) ![Google Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?style=flat-square&logo=googlegemini&logoColor=white) ![WhatsApp](https://img.shields.io/badge/WhatsApp-25D366?style=flat-square&logo=whatsapp&logoColor=white) ![Gmail](https://img.shields.io/badge/Gmail-EA4335?style=flat-square&logo=gmail&logoColor=white) [![tests](https://github.com/aisha-imam/pawcare-clinic-automation/actions/workflows/tests.yml/badge.svg)](https://github.com/aisha-imam/pawcare-clinic-automation/actions/workflows/tests.yml) ![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square) ![Status: portfolio demo](https://img.shields.io/badge/status-portfolio_demo-6E7781?style=flat-square)
 
 **A vibe-coded clinic web app connected to two n8n workflows. Owners book online, the clinic never double-books, and every pet due for a vaccine gets a personal reminder by email and WhatsApp, automatically, every morning.**
 
@@ -89,6 +89,27 @@ Sample data for every table is in [`sample-data/`](sample-data/).
 6. Host `app/index.html` anywhere (Netlify, GitHub Pages), open it, and paste the Booking API's production webhook URL into the Book tab.
 
 No API keys or credentials are stored in this repo. All people and pets in the sample data are fictional.
+
+## Testing & monitoring
+
+Every workflow's logic is covered by automated tests that run on each push ([GitHub Actions](../../actions)). They run the real Code-node JavaScript from the workflow file against realistic and broken inputs, with no n8n instance or API keys needed.
+
+```bash
+npm test
+```
+
+What the tests check:
+
+- A complete booking passes validation.
+- Bad email, a past date and an out-of-hours time are all rejected.
+- A taken slot is refused and the next free slot is offered.
+- A free slot gets a booking ID and a confirmation message.
+- Reminders skip owners with no contact details and format WhatsApp numbers.
+- If the AI fails, the clinic\.
+- Next doses are scheduled and unknown vaccines are skipped.
+- Every workflow file is structurally sound: all connections point to real steps, no step is left unconnected, every Code node compiles and no real credentials are committed.
+
+**When something fails in production:** `workflow/error-alerts.json` is a shared error workflow. Set it as the *Error Workflow* in each workflow's settings and the owner gets an email within seconds naming the workflow, the failed step and the error, with a link to retry the run. Nothing fails silently.
 
 ## Repository structure
 
